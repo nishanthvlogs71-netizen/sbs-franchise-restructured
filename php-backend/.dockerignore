@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+uploads/
+storage/
+*.zip
+*.log
+.git
+README.md
+database/

@@ -1,4 +1,6 @@
--- SBS Technologies Franchise Network - MySQL Schema
+-- SBS Technologies Franchise Network - Minimal Legacy Base Schema (3 core tables)
+-- NOTE: For the full 45-table portal, AI, SEO, branch & RBAC database schema,
+-- import `../../database/production-schema.sql` instead.
 -- Compatible with MySQL 5.7+ / MySQL 8.0+ / MariaDB 10.4+
 
 CREATE DATABASE IF NOT EXISTS `sbs_franchise`

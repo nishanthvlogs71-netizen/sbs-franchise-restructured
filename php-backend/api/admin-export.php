@@ -6,8 +6,24 @@ require_once __DIR__ . '/../lib/Response.php';
 require_once __DIR__ . '/../lib/Database.php';
 require_once __DIR__ . '/../lib/Auth.php';
 
-Response::applyCors($config['app']['allowed_origins']);
+Response::applyCors($config['app']['allowed_origins'], !empty($config['app']['allow_vercel_previews']));
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
+    Response::json(['success' => false, 'message' => 'Method not allowed.'], 405);
+}
+
 Auth::requireAdmin($config['admin']);
+
+/**
+ * Mitigate CSV formula injection (=, +, -, @, tab, CR) when opened in Excel/Sheets.
+ */
+$csvSafe = static function (?string $value): string {
+    $str = (string) ($value ?? '');
+    if ($str !== '' && preg_match('/^[=+\-@\t\r]/', $str) === 1) {
+        return "'" . $str;
+    }
+    return $str;
+};
 
 try {
     $pdo = Database::connection($config['db']);
@@ -37,18 +53,18 @@ try {
 
     foreach ($rows as $row) {
         fputcsv($out, [
-            $row['reference_code'],
-            $row['full_name'],
-            $row['email'],
-            $row['phone'],
-            $row['city_state'],
-            $row['profile'],
-            $row['plan'],
-            $row['status'],
-            $row['mail_status'],
-            $row['admin_notes'] ?? '',
-            $row['message'] ?? '',
-            $row['created_at'],
+            $csvSafe($row['reference_code']),
+            $csvSafe($row['full_name']),
+            $csvSafe($row['email']),
+            $csvSafe($row['phone']),
+            $csvSafe($row['city_state']),
+            $csvSafe($row['profile']),
+            $csvSafe($row['plan']),
+            $csvSafe($row['status']),
+            $csvSafe($row['mail_status']),
+            $csvSafe($row['admin_notes'] ?? ''),
+            $csvSafe($row['message'] ?? ''),
+            $csvSafe($row['created_at']),
         ]);
     }
     fclose($out);

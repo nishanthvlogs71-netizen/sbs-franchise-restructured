@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Download,
   ExternalLink,
+  GitBranch,
   LogOut,
   Mail,
   RefreshCw,
@@ -21,7 +22,22 @@ import Logo from "@/components/ui/Logo";
 import Button from "@/components/ui/Button";
 import { applicationForm, siteConfig } from "@/data/site";
 import { phpApiEndpoint } from "@/lib/phpApi";
+import {
+  ApiError,
+  apiErrorFromResponse,
+  friendlyErrorMessage,
+  readApiJson,
+} from "@/lib/apiErrors";
 import { cn } from "@/lib/cn";
+import AdminSeoPanel from "@/components/admin/AdminSeoPanel";
+import {
+  AdminAiSettingsSection,
+  AdminApplicationsSection,
+  AdminBrandsSection,
+  AdminMailAndSupportSection,
+  AdminOverviewSection,
+  AdminUsersSection,
+} from "@/components/admin/AdminPlatformTabs";
 
 type EnquiryStatus = "new" | "contacted" | "qualified" | "converted" | "archived";
 
@@ -72,6 +88,16 @@ type AdminUser = {
   role: string;
 };
 
+type AdminTab =
+  | "overview"
+  | "enquiries"
+  | "applications"
+  | "brands"
+  | "users"
+  | "seo"
+  | "mail"
+  | "ai";
+
 const TOKEN_STORAGE_KEY = "sbs_admin_token";
 const TOKEN_EVENT = "sbs:admin-token-change";
 
@@ -121,7 +147,7 @@ export default function AdminDashboard() {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<"enquiries" | "mail">("enquiries");
+  const [activeTab, setActiveTab] = useState<AdminTab>("overview");
   const [loading, setLoading] = useState(false);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [enquiries, setEnquiries] = useState<Enquiry[]>([]);
@@ -136,6 +162,7 @@ export default function AdminDashboard() {
   });
 
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [planFilter, setPlanFilter] = useState("");
 
@@ -144,10 +171,21 @@ export default function AdminDashboard() {
   const [editNotes, setEditNotes] = useState("");
   const [saving, setSaving] = useState(false);
 
+  const handleStatusMsg = useCallback((m: string) => {
+    setActionMsg(m);
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
   const fetchEnquiriesPayload = useCallback(
     async (authToken: string) => {
       const params = new URLSearchParams();
-      if (search.trim()) params.set("search", search.trim());
+      if (debouncedSearch) params.set("search", debouncedSearch);
       if (statusFilter) params.set("status", statusFilter);
       if (planFilter) params.set("plan", planFilter);
 
@@ -165,16 +203,19 @@ export default function AdminDashboard() {
         return null;
       }
 
-      const data = (await res.json()) as {
+      const data = await readApiJson<{
         success?: boolean;
         stats?: Stats;
         enquiries?: Enquiry[];
         mailLogs?: MailLog[];
         message?: string;
-      };
+      }>(res, phpApiEndpoint("/api/admin-enquiries.php"));
 
       if (!res.ok || !data.success) {
-        throw new Error(data.message || "Failed to load enquiries.");
+        throw apiErrorFromResponse(res.status, data, {
+          exposeServerMessage: true,
+          fallback: "Failed to load enquiries.",
+        });
       }
 
       return {
@@ -190,7 +231,7 @@ export default function AdminDashboard() {
         mailLogs: data.mailLogs ?? [],
       };
     },
-    [search, statusFilter, planFilter]
+    [debouncedSearch, statusFilter, planFilter]
   );
 
   const fetchDashboard = useCallback(
@@ -205,7 +246,11 @@ export default function AdminDashboard() {
         }
       } catch (err) {
         setActionMsg(
-          err instanceof Error ? err.message : "Could not load dashboard data."
+          friendlyErrorMessage(
+            err,
+            phpApiEndpoint("/api/admin-enquiries.php"),
+            "Could not load dashboard data."
+          )
         );
       } finally {
         setLoading(false);
@@ -213,6 +258,36 @@ export default function AdminDashboard() {
     },
     [fetchEnquiriesPayload]
   );
+
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    fetch(phpApiEndpoint("/api/admin-me.php"), {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async (res) => {
+        if (res.status === 401) {
+          persistAdminToken(null);
+          return null;
+        }
+        const data = await readApiJson<{ success?: boolean; user?: AdminUser }>(
+          res,
+          phpApiEndpoint("/api/admin-me.php")
+        );
+        return data.success ? (data.user ?? null) : null;
+      })
+      .then((user) => {
+        if (!cancelled && user) {
+          setAdminUser(user);
+        }
+      })
+      .catch(() => {
+        // Handled by dashboard data fetch
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
 
   useEffect(() => {
     if (!token) return;
@@ -228,7 +303,11 @@ export default function AdminDashboard() {
       .catch((err: unknown) => {
         if (!cancelled) {
           setActionMsg(
-            err instanceof Error ? err.message : "Could not load dashboard data."
+            friendlyErrorMessage(
+              err,
+              phpApiEndpoint("/api/admin-enquiries.php"),
+              "Could not load dashboard data."
+            )
           );
         }
       });
@@ -252,36 +331,46 @@ export default function AdminDashboard() {
         }),
       });
 
-      const contentType = res.headers.get("content-type") ?? "";
-      if (!contentType.includes("application/json")) {
-        throw new Error(
-          `PHP backend not reachable at ${phpApiEndpoint("/api/admin-login.php")}.`
-        );
-      }
-
-      const data = (await res.json()) as {
+      const data = await readApiJson<{
         success?: boolean;
         token?: string;
         user?: AdminUser;
         message?: string;
-      };
+      }>(res, phpApiEndpoint("/api/admin-login.php"));
 
       if (!res.ok || !data.success || !data.token) {
-        throw new Error(data.message || "Invalid credentials.");
+        throw apiErrorFromResponse(res.status, data, {
+          exposeServerMessage: true,
+          fallback: "Invalid credentials.",
+        });
       }
 
       persistAdminToken(data.token);
       setAdminUser(data.user ?? null);
     } catch (err) {
       setLoginError(
-        err instanceof Error ? err.message : "Unable to connect to PHP server."
+        friendlyErrorMessage(
+          err,
+          phpApiEndpoint("/api/admin-login.php"),
+          "Unable to sign in."
+        )
       );
     } finally {
       setLoggingIn(false);
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    if (token) {
+      try {
+        await fetch(phpApiEndpoint("/api/admin-logout.php"), {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      } catch {
+        // Proceed with local session clear even if server is unreachable
+      }
+    }
     persistAdminToken(null);
     setAdminUser(null);
     setSelected(null);
@@ -310,13 +399,16 @@ export default function AdminDashboard() {
           admin_notes: editNotes,
         }),
       });
-      const data = (await res.json()) as {
+      const data = await readApiJson<{
         success?: boolean;
         enquiry?: Enquiry;
         message?: string;
-      };
+      }>(res, phpApiEndpoint("/api/admin-enquiries.php"));
       if (!res.ok || !data.success) {
-        throw new Error(data.message || "Failed to update enquiry.");
+        throw apiErrorFromResponse(res.status, data, {
+          exposeServerMessage: true,
+          fallback: "Failed to update enquiry.",
+        });
       }
       if (data.enquiry) {
         setSelected(data.enquiry);
@@ -324,7 +416,13 @@ export default function AdminDashboard() {
       setActionMsg("Enquiry updated.");
       await fetchDashboard(token);
     } catch (err) {
-      setActionMsg(err instanceof Error ? err.message : "Update failed.");
+      setActionMsg(
+        friendlyErrorMessage(
+          err,
+          phpApiEndpoint("/api/admin-enquiries.php"),
+          "Update failed."
+        )
+      );
     } finally {
       setSaving(false);
     }
@@ -346,11 +444,26 @@ export default function AdminDashboard() {
           resendMail: true,
         }),
       });
-      const data = (await res.json()) as { success?: boolean; message?: string };
+      const data = await readApiJson<{ success?: boolean; message?: string }>(
+        res,
+        phpApiEndpoint("/api/admin-enquiries.php")
+      );
+      if (!res.ok || !data.success) {
+        throw apiErrorFromResponse(res.status, data, {
+          exposeServerMessage: true,
+          fallback: "Mail resend failed.",
+        });
+      }
       setActionMsg(data.message || "Mail action completed.");
       await fetchDashboard(token);
     } catch (err) {
-      setActionMsg(err instanceof Error ? err.message : "Mail resend failed.");
+      setActionMsg(
+        friendlyErrorMessage(
+          err,
+          phpApiEndpoint("/api/admin-enquiries.php"),
+          "Mail resend failed."
+        )
+      );
     } finally {
       setSaving(false);
     }
@@ -368,15 +481,27 @@ export default function AdminDashboard() {
           headers: { Authorization: `Bearer ${token}` },
         }
       );
-      const data = (await res.json()) as { success?: boolean; message?: string };
+      const data = await readApiJson<{ success?: boolean; message?: string }>(
+        res,
+        phpApiEndpoint("/api/admin-enquiries.php")
+      );
       if (!res.ok || !data.success) {
-        throw new Error(data.message || "Delete failed.");
+        throw apiErrorFromResponse(res.status, data, {
+          exposeServerMessage: true,
+          fallback: "Delete failed.",
+        });
       }
       setSelected(null);
       setActionMsg("Enquiry deleted.");
       await fetchDashboard(token);
     } catch (err) {
-      setActionMsg(err instanceof Error ? err.message : "Delete failed.");
+      setActionMsg(
+        friendlyErrorMessage(
+          err,
+          phpApiEndpoint("/api/admin-enquiries.php"),
+          "Delete failed."
+        )
+      );
     }
   };
 
@@ -386,7 +511,15 @@ export default function AdminDashboard() {
       const res = await fetch(phpApiEndpoint("/api/admin-export.php"), {
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (!res.ok) throw new Error("Export failed.");
+      if (!res.ok) {
+        throw new ApiError(
+          res.status === 401 ? "client" : "server",
+          res.status === 401
+            ? "Your session has expired. Please sign in again."
+            : `CSV export failed (HTTP ${res.status}).`,
+          res.status
+        );
+      }
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -395,7 +528,13 @@ export default function AdminDashboard() {
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
-      setActionMsg(err instanceof Error ? err.message : "CSV export failed.");
+      setActionMsg(
+        friendlyErrorMessage(
+          err,
+          phpApiEndpoint("/api/admin-export.php"),
+          "CSV export failed."
+        )
+      );
     }
   };
 
@@ -415,7 +554,8 @@ export default function AdminDashboard() {
             Franchise Admin Panel
           </h1>
           <p className="mt-1.5 text-sm text-muted">
-            Sign in to manage franchise applications, lead status, and email delivery logs.
+            Sign in to manage franchise applications, brands, branches, users,
+            AI SEO, and email delivery logs.
           </p>
 
           <form onSubmit={handleLogin} className="mt-6 space-y-4">
@@ -483,7 +623,6 @@ export default function AdminDashboard() {
 
   return (
     <div className="min-h-screen bg-surface text-ink">
-      {/* Top Bar */}
       <header className="sticky top-0 z-40 border-b border-white/10 bg-navy-950 text-white">
         <div className="container-page flex flex-wrap items-center justify-between gap-3 py-3">
           <div className="flex items-center gap-3">
@@ -499,6 +638,13 @@ export default function AdminDashboard() {
                 {adminUser.email}
               </span>
             )}
+            <Link
+              href="/branches"
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/20 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-white/10"
+            >
+              <GitBranch className="size-3.5" />
+              Branches
+            </Link>
             <Link
               href="/"
               className="inline-flex items-center gap-1.5 rounded-full border border-white/20 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-white/10"
@@ -519,7 +665,6 @@ export default function AdminDashboard() {
       </header>
 
       <main className="container-page py-6 sm:py-8">
-        {/* Mail Routing Notice */}
         <div className="flex flex-col justify-between gap-3 rounded-card border border-royal-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:p-5">
           <div className="flex items-start gap-3">
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-royal-50 text-royal-600">
@@ -565,60 +710,84 @@ export default function AdminDashboard() {
           </div>
         )}
 
-        {/* KPI Cards */}
-        <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 sm:gap-4">
-          {[
-            { label: "Total Enquiries", value: stats.total },
-            { label: "New Leads", value: stats.new },
-            { label: "Contacted", value: stats.contacted },
-            { label: "Qualified / Won", value: stats.qualified },
-            { label: "Mail Sent / Failed", value: `${stats.mailSent} / ${stats.mailFailed}` },
-          ].map((kpi) => (
-            <div
-              key={kpi.label}
-              className="rounded-card border border-line bg-white p-4 shadow-sm"
+        {/* Navigation Tabs */}
+        <div className="mt-6 flex flex-wrap gap-2 border-b border-line pb-3">
+          {(
+            [
+              { id: "overview", label: "Overview & Analytics" },
+              { id: "enquiries", label: `Enquiries (${enquiries.length})` },
+              { id: "applications", label: "Applications & Docs" },
+              { id: "brands", label: "Brands & Packages" },
+              { id: "users", label: "Users & Permissions" },
+              { id: "seo", label: "AI SEO Optimization" },
+              { id: "mail", label: `Email & Support (${mailLogs.length})` },
+              { id: "ai", label: "AI Settings & Logs" },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setActiveTab(t.id)}
+              className={cn(
+                "rounded-full px-4 py-2 text-xs font-semibold transition sm:text-sm",
+                activeTab === t.id
+                  ? "bg-navy-900 text-gold-300"
+                  : "bg-white text-muted hover:text-navy-900"
+              )}
             >
-              <p className="text-xs font-semibold uppercase tracking-wider text-muted">
-                {kpi.label}
-              </p>
-              <p className="mt-1.5 font-display text-2xl font-extrabold text-navy-900">
-                {kpi.value}
-              </p>
-            </div>
+              {t.label}
+            </button>
           ))}
         </div>
 
-        {/* Tabs */}
-        <div className="mt-6 flex gap-2 border-b border-line pb-3">
-          <button
-            type="button"
-            onClick={() => setActiveTab("enquiries")}
-            className={cn(
-              "rounded-full px-4 py-2 text-xs font-semibold transition sm:text-sm",
-              activeTab === "enquiries"
-                ? "bg-navy-900 text-gold-300"
-                : "bg-white text-muted hover:text-navy-900"
-            )}
-          >
-            Franchise Enquiries ({enquiries.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("mail")}
-            className={cn(
-              "rounded-full px-4 py-2 text-xs font-semibold transition sm:text-sm",
-              activeTab === "mail"
-                ? "bg-navy-900 text-gold-300"
-                : "bg-white text-muted hover:text-navy-900"
-            )}
-          >
-            Mail Delivery Logs ({mailLogs.length})
-          </button>
-        </div>
+        {activeTab === "overview" && (
+          <AdminOverviewSection token={token} onMsg={handleStatusMsg} />
+        )}
 
-        {activeTab === "enquiries" ? (
+        {activeTab === "applications" && (
+          <AdminApplicationsSection token={token} onMsg={handleStatusMsg} />
+        )}
+
+        {activeTab === "brands" && (
+          <AdminBrandsSection token={token} onMsg={handleStatusMsg} />
+        )}
+
+        {activeTab === "users" && (
+          <AdminUsersSection token={token} onMsg={handleStatusMsg} />
+        )}
+
+        {activeTab === "seo" && (
+          <AdminSeoPanel token={token} onStatusMsg={handleStatusMsg} />
+        )}
+
+        {activeTab === "ai" && (
+          <AdminAiSettingsSection token={token} onMsg={handleStatusMsg} />
+        )}
+
+        {activeTab === "enquiries" && (
           <>
-            {/* Filters */}
+            <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 sm:gap-4">
+              {[
+                { label: "Total Enquiries", value: stats.total },
+                { label: "New Leads", value: stats.new },
+                { label: "Contacted", value: stats.contacted },
+                { label: "Qualified / Won", value: stats.qualified },
+                { label: "Mail Sent / Failed", value: `${stats.mailSent} / ${stats.mailFailed}` },
+              ].map((kpi) => (
+                <div
+                  key={kpi.label}
+                  className="rounded-card border border-line bg-white p-4 shadow-sm"
+                >
+                  <p className="text-xs font-semibold uppercase tracking-wider text-muted">
+                    {kpi.label}
+                  </p>
+                  <p className="mt-1.5 font-display text-2xl font-extrabold text-navy-900">
+                    {kpi.value}
+                  </p>
+                </div>
+              ))}
+            </div>
+
             <div className="mt-5 grid gap-3 sm:grid-cols-3">
               <div className="relative">
                 <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted" />
@@ -658,7 +827,6 @@ export default function AdminDashboard() {
               </select>
             </div>
 
-            {/* Mobile Cards */}
             <div className="mt-5 space-y-3 lg:hidden">
               {enquiries.length === 0 ? (
                 <div className="rounded-card border border-line bg-white p-6 text-center text-sm text-muted">
@@ -700,7 +868,6 @@ export default function AdminDashboard() {
               )}
             </div>
 
-            {/* Desktop Table */}
             <div className="mt-5 hidden overflow-hidden rounded-card border border-line bg-white shadow-sm lg:block">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
@@ -780,51 +947,55 @@ export default function AdminDashboard() {
               </div>
             </div>
           </>
-        ) : (
-          /* Mail Delivery Logs */
-          <div className="mt-5 space-y-3">
-            {mailLogs.length === 0 ? (
-              <div className="rounded-card border border-line bg-white p-6 text-center text-sm text-muted">
-                No mail logs recorded yet.
-              </div>
-            ) : (
-              mailLogs.map((log) => (
-                <div
-                  key={log.id}
-                  className="rounded-card border border-line bg-white p-4 shadow-sm sm:p-5"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-sm font-bold text-navy-900">
-                      {log.subject}
-                    </span>
-                    <span
-                      className={cn(
-                        "rounded-full px-2.5 py-0.5 text-xs font-semibold uppercase",
-                        log.status === "sent"
-                          ? "bg-emerald-100 text-emerald-800"
-                          : "bg-red-100 text-red-700"
-                      )}
-                    >
-                      {log.status} ({log.transport})
-                    </span>
-                  </div>
-                  <p className="mt-1 text-xs text-muted">
-                    TO: <strong>{log.to_email}</strong> • CC:{" "}
-                    <strong>{log.cc_email}</strong> • {log.sent_at}
-                  </p>
-                  {log.error_message && (
-                    <p className="mt-2 rounded-lg bg-red-50 p-2 text-xs text-red-700">
-                      {log.error_message}
-                    </p>
-                  )}
+        )}
+
+        {activeTab === "mail" && (
+          <div className="space-y-6">
+            <AdminMailAndSupportSection token={token} onMsg={handleStatusMsg} />
+            <div className="space-y-3">
+              <h3 className="text-base font-bold text-navy-900">Mail Delivery Logs ({mailLogs.length})</h3>
+              {mailLogs.length === 0 ? (
+                <div className="rounded-card border border-line bg-white p-6 text-center text-sm text-muted">
+                  No mail logs recorded yet.
                 </div>
-              ))
-            )}
+              ) : (
+                mailLogs.map((log) => (
+                  <div
+                    key={log.id}
+                    className="rounded-card border border-line bg-white p-4 shadow-sm sm:p-5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-navy-900">
+                        {log.subject}
+                      </span>
+                      <span
+                        className={cn(
+                          "rounded-full px-2.5 py-0.5 text-xs font-semibold uppercase",
+                          log.status === "sent"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-red-100 text-red-700"
+                        )}
+                      >
+                        {log.status} ({log.transport})
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-muted">
+                      TO: <strong>{log.to_email}</strong> • CC:{" "}
+                      <strong>{log.cc_email}</strong> • {log.sent_at}
+                    </p>
+                    {log.error_message && (
+                      <p className="mt-2 rounded-lg bg-red-50 p-2 text-xs text-red-700">
+                        {log.error_message}
+                      </p>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         )}
       </main>
 
-      {/* Enquiry Detail Modal / Drawer */}
       {selected && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy-950/60 p-0 backdrop-blur-xs sm:items-center sm:p-4">
           <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-card bg-white p-5 shadow-card-hover sm:rounded-card sm:p-7">
@@ -859,7 +1030,7 @@ export default function AdminDashboard() {
                 <dd className="font-medium text-navy-900">{selected.phone}</dd>
               </div>
               <div>
-                <dt className="text-xs font-semibold text-muted">City & State</dt>
+                <dt className="text-xs font-semibold text-muted">City &amp; State</dt>
                 <dd className="font-medium text-navy-900">
                   {selected.city_state}
                 </dd>

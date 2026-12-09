@@ -18,9 +18,9 @@ export default function Footer() {
         <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4 lg:gap-10">
           {/* Brand Summary */}
           <div className="sm:col-span-2 lg:col-span-1">
-            <a href="#home" aria-label="Back to top">
+            <Link href="/" aria-label="Back to home">
               <Logo />
-            </a>
+            </Link>
             <p className="mt-4 text-sm font-medium text-gold-300">
               {siteConfig.subtitle} • {siteConfig.tagline}
             </p>
@@ -31,26 +31,48 @@ export default function Footer() {
 
           {/* Quick Links */}
           <div>
-            <h3 className="text-base font-semibold text-white">Explore</h3>
+            <h3 className="text-base font-semibold text-white">Portal & Explore</h3>
             <ul className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm text-royal-100/75 sm:grid-cols-1">
-              {navLinks.map((link) => (
+              <li>
+                <Link href="/opportunities" className="inline-block py-0.5 transition hover:text-gold-400">
+                  Franchise Catalog
+                </Link>
+              </li>
+              <li>
+                <Link href="/ai-tools" className="inline-block py-0.5 transition hover:text-gold-400">
+                  AI Franchise Tools
+                </Link>
+              </li>
+              <li>
+                <Link href="/auth" className="inline-block py-0.5 transition hover:text-gold-400">
+                  Franchisor / Franchisee Login
+                </Link>
+              </li>
+              <li>
+                <Link href="/franchisee" className="inline-block py-0.5 transition hover:text-gold-400">
+                  Franchisee Portal
+                </Link>
+              </li>
+              <li>
+                <Link href="/franchisor" className="inline-block py-0.5 transition hover:text-gold-400">
+                  Franchisor Portal
+                </Link>
+              </li>
+              <li>
+                <Link href="/branches" className="inline-block py-0.5 transition hover:text-gold-400">
+                  Multi-Branch Operations
+                </Link>
+              </li>
+              {navLinks.slice(0, 3).map((link) => (
                 <li key={link.href}>
-                  <a
-                    href={link.href}
+                  <Link
+                    href={`/${link.href}`}
                     className="inline-block py-0.5 transition hover:text-gold-400"
                   >
                     {link.label}
-                  </a>
+                  </Link>
                 </li>
               ))}
-              <li>
-                <a
-                  href="#who-can-apply"
-                  className="inline-block py-0.5 transition hover:text-gold-400"
-                >
-                  Who Can Apply
-                </a>
-              </li>
             </ul>
           </div>
 
@@ -62,15 +84,15 @@ export default function Footer() {
             <ul className="mt-4 space-y-2.5 text-sm text-royal-100/75">
               {investmentPlans.plans.map((plan) => (
                 <li key={plan.id}>
-                  <a
-                    href="#plans"
+                  <Link
+                    href="/#plans"
                     className="flex items-center justify-between gap-2 py-0.5 transition hover:text-gold-400"
                   >
                     <span>{plan.name}</span>
                     <span className="shrink-0 font-semibold text-gold-300">
                       {plan.price}
                     </span>
-                  </a>
+                  </Link>
                 </li>
               ))}
             </ul>

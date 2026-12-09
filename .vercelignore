@@ -1,0 +1,13 @@
+# Exclude large local archives, local secrets, and backup folders from Vercel upload
+tsconfig.zip
+php-backend/api.zip
+php-backend/.env
+php-backend/uploads/
+php-backend/storage/
+.env
+.env.local
+.env.*.local
+frontend/
+phase1.diff
+node_modules/
+.next/

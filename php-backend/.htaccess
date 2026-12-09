@@ -1,0 +1,13 @@
+# Apache / XAMPP hardening for php-backend (the PHP built-in server uses router.php instead).
+Options -Indexes
+
+# Never serve hidden files, secrets, SQL dumps, docs or lock files.
+<FilesMatch "(^\.|\.(env|sql|md|log|ini|lock|example|bak|sh)$)">
+    Require all denied
+</FilesMatch>
+
+# Private code and data folders: no direct web access.
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(lib|config|database|uploads|storage)(/|$) - [F,L]
+</IfModule>

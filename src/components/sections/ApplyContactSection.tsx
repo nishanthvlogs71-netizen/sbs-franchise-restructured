@@ -23,6 +23,13 @@ import {
   siteConfig,
 } from "@/data/site";
 import { phpApiEndpoint } from "@/lib/phpApi";
+import {
+  ApiError,
+  allowsEmailFallback,
+  apiErrorFromResponse,
+  readApiJson,
+  unreachableMessage,
+} from "@/lib/apiErrors";
 
 const enquirySchema = z.object({
   fullName: z.string().trim().min(2, "Please enter your full name."),
@@ -62,6 +69,7 @@ export default function ApplyContactSection() {
     register,
     handleSubmit,
     setValue,
+    setError,
     reset,
     formState: { errors, isSubmitting },
   } = useForm<EnquiryValues>({
@@ -93,30 +101,44 @@ export default function ApplyContactSection() {
 
   const onSubmit = async (data: EnquiryValues) => {
     setSubmitError(null);
+    const endpoint = phpApiEndpoint("/api/submit-enquiry.php");
+
+    const offerEmailFallback = (error: ApiError) => {
+      setSubmitError(error.message);
+      setSubmission({
+        values: data,
+        mailDelivered: false,
+        backendSaved: false,
+        statusMessage:
+          "Your enquiry was NOT saved on our server. You can send these details to our team by email instead.",
+      });
+    };
+
+    let response: Response;
     try {
-      const response = await fetch(
-        phpApiEndpoint("/api/submit-enquiry.php"),
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(data),
-        }
-      );
+      response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+    } catch {
+      offerEmailFallback(new ApiError("unreachable", unreachableMessage(endpoint)));
+      return;
+    }
 
-      const contentType = response.headers.get("content-type") ?? "";
-      if (!contentType.includes("application/json")) {
-        throw new Error("PHP backend returned a non-JSON response.");
-      }
-
-      const payload = (await response.json()) as {
+    try {
+      const payload = await readApiJson<{
         success?: boolean;
         referenceCode?: string;
         mailDelivered?: boolean;
         message?: string;
-      };
+        errors?: unknown;
+      }>(response, endpoint);
 
       if (!response.ok || !payload.success) {
-        throw new Error(payload.message || "Unable to submit enquiry.");
+        throw apiErrorFromResponse(response.status, payload, {
+          fallback: "Unable to submit enquiry.",
+        });
       }
 
       setSubmission({
@@ -128,18 +150,23 @@ export default function ApplyContactSection() {
           payload.message ||
           "Your franchise enquiry has been saved and routed to our team.",
       });
-    } catch {
-      // Fallback when PHP backend is not running or reachable yet
-      setSubmitError(
-        `Could not reach the PHP backend server (${phpApiEndpoint("/api/submit-enquiry.php")}). You can send your enquiry directly via email below.`
-      );
-      setSubmission({
-        values: data,
-        mailDelivered: false,
-        backendSaved: false,
-        statusMessage:
-          "Your enquiry details are validated and ready to send directly via email.",
-      });
+    } catch (err) {
+      const error =
+        err instanceof ApiError
+          ? err
+          : new ApiError("client", "Unable to submit enquiry.");
+
+      if (allowsEmailFallback(error.kind)) {
+        offerEmailFallback(error);
+        return;
+      }
+
+      for (const [field, message] of Object.entries(error.fieldErrors)) {
+        if (field in enquirySchema.shape && typeof message === "string") {
+          setError(field as keyof EnquiryValues, { type: "server", message });
+        }
+      }
+      setSubmitError(error.message);
     }
   };
 
@@ -182,7 +209,6 @@ export default function ApplyContactSection() {
       </div>
 
       <div className="container-page">
-        {/* Final CTA Heading */}
         <SectionHeading
           theme="dark"
           eyebrow={finalCta.eyebrow}
@@ -210,9 +236,7 @@ export default function ApplyContactSection() {
           </Button>
         </Reveal>
 
-        {/* Application Form + Contact Details Grid */}
         <div className="mt-10 grid items-start gap-6 sm:mt-14 sm:gap-8 lg:grid-cols-12">
-          {/* Franchise Enquiry Form */}
           <Reveal className="lg:col-span-7">
             <div
               id="franchise-form"
@@ -448,6 +472,15 @@ export default function ApplyContactSection() {
                     />
                   </div>
 
+                  {submitError && (
+                    <p
+                      role="alert"
+                      className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"
+                    >
+                      {submitError}
+                    </p>
+                  )}
+
                   <Button
                     type="submit"
                     size="lg"
@@ -462,7 +495,6 @@ export default function ApplyContactSection() {
             </div>
           </Reveal>
 
-          {/* Official Contact Card */}
           <Reveal delay={0.1} className="lg:col-span-5">
             <aside
               id="contact"

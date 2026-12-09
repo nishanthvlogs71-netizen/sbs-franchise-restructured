@@ -5,12 +5,15 @@ $config = require __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../lib/Response.php';
 require_once __DIR__ . '/../lib/Database.php';
 require_once __DIR__ . '/../lib/Mailer.php';
+require_once __DIR__ . '/../lib/RateLimiter.php';
 
-Response::applyCors($config['app']['allowed_origins']);
+Response::applyCors($config['app']['allowed_origins'], !empty($config['app']['allow_vercel_previews']));
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     Response::json(['success' => false, 'message' => 'Method not allowed.'], 405);
 }
+
+RateLimiter::check('submit_enquiry', RateLimiter::clientIp(), 15, 600);
 
 $input = Response::getJsonBody();
 if ($input === [] && $_POST !== []) {
@@ -26,23 +29,26 @@ $plan = trim((string) ($input['plan'] ?? ''));
 $message = trim((string) ($input['message'] ?? ''));
 
 $errors = [];
-if (mb_strlen($fullName) < 2) {
-    $errors['fullName'] = 'Please enter your full name.';
+if (mb_strlen($fullName) < 2 || mb_strlen($fullName) > 150) {
+    $errors['fullName'] = 'Please enter your full name (2–150 characters).';
 }
-if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 180) {
     $errors['email'] = 'Please enter a valid email address.';
 }
 if (mb_strlen($phone) < 10 || mb_strlen($phone) > 20) {
     $errors['phone'] = 'Please enter a valid phone number.';
 }
-if (mb_strlen($cityState) < 2) {
+if (mb_strlen($cityState) < 2 || mb_strlen($cityState) > 160) {
     $errors['cityState'] = 'Please enter your city and state.';
 }
-if ($profile === '') {
+if ($profile === '' || mb_strlen($profile) > 120) {
     $errors['profile'] = 'Please select your profile.';
 }
-if ($plan === '') {
+if ($plan === '' || mb_strlen($plan) > 120) {
     $errors['plan'] = 'Please select a franchise plan.';
+}
+if (mb_strlen($message) > 4000) {
+    $errors['message'] = 'Message must be 4000 characters or fewer.';
 }
 
 if ($errors !== []) {

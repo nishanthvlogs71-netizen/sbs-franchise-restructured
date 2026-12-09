@@ -8,6 +8,7 @@ import {
   softwarePortfolio,
 } from "../data/site";
 import "./globals.css";
+import AiAssistantWidget from "@/components/ai/AiAssistantWidget";
 
 // Body font
 const fontBody = Plus_Jakarta_Sans({
@@ -207,6 +208,7 @@ export default function RootLayout({
           }}
         />
         {children}
+        <AiAssistantWidget />
       </body>
     </html>
   );

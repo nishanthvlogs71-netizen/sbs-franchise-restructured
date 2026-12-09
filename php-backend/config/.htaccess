@@ -1,0 +1,2 @@
+# No direct web access to this folder (Apache).
+Require all denied

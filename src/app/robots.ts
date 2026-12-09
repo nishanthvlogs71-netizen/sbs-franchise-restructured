@@ -7,7 +7,7 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: "*",
         allow: ["/", "/llms.txt", "/llms-full.txt"],
-        disallow: ["/admin", "/php-backend"],
+        disallow: ["/admin", "/api", "/php-backend"],
       },
       {
         userAgent: [
@@ -19,7 +19,7 @@ export default function robots(): MetadataRoute.Robots {
           "Google-Extended",
         ],
         allow: ["/", "/llms.txt", "/llms-full.txt"],
-        disallow: ["/admin", "/php-backend"],
+        disallow: ["/admin", "/api", "/php-backend"],
       },
     ],
     sitemap: `${siteConfig.url}/sitemap.xml`,

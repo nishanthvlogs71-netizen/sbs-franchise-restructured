@@ -25,8 +25,13 @@ try {
         $params = [];
 
         if ($search !== '') {
-            $where[] = '(reference_code LIKE :search OR full_name LIKE :search OR email LIKE :search OR phone LIKE :search OR city_state LIKE :search)';
-            $params[':search'] = '%' . $search . '%';
+            // Each placeholder must be unique: PDO with native prepares (EMULATE_PREPARES=false)
+            // rejects a named parameter that is reused (SQLSTATE HY093).
+            $where[] = '(reference_code LIKE :search_ref OR full_name LIKE :search_name OR email LIKE :search_email OR phone LIKE :search_phone OR city_state LIKE :search_city)';
+            $like = '%' . $search . '%';
+            foreach (['ref', 'name', 'email', 'phone', 'city'] as $column) {
+                $params[':search_' . $column] = $like;
+            }
         }
         if ($status !== '' && in_array($status, $allowedStatuses, true)) {
             $where[] = 'status = :status';
@@ -95,14 +100,14 @@ try {
         }
 
         if (!empty($input['resendMail'])) {
-            $mailResult = Mailer::sendFranchiseEnquiry($existing, $config['mail'], $pdo);
+            $mailResult = Mailer::sendFranchiseEnquiry($existing, $config['mail'], $pdo, true);
             Response::json([
                 'success' => $mailResult['sent'],
                 'mailResult' => $mailResult,
                 'message' => $mailResult['sent']
                     ? 'Email notification resent successfully.'
                     : 'Failed to resend email: ' . ($mailResult['error'] ?? 'Unknown error'),
-            ], $mailResult['sent'] ? 200 : 500);
+            ], $mailResult['sent'] ? 200 : 422);
         }
 
         $nextStatus = isset($input['status']) && in_array($input['status'], $allowedStatuses, true)
@@ -111,6 +116,9 @@ try {
         $nextNotes = array_key_exists('admin_notes', $input)
             ? trim((string) $input['admin_notes'])
             : (string) ($existing['admin_notes'] ?? '');
+        if (mb_strlen($nextNotes) > 5000) {
+            Response::json(['success' => false, 'message' => 'Admin notes must be 5000 characters or fewer.'], 422);
+        }
 
         $update = $pdo->prepare('UPDATE enquiries SET status = :status, admin_notes = :notes WHERE id = :id');
         $update->execute([
