@@ -11,7 +11,7 @@ Every franchise enquiry automatically triggers an email notification configured 
 ## Setup Instructions
 
 1. **Create the MySQL Database & Tables**
-   Create the `sbs_franchise` database and import the authoritative 45-table schema `../database/production-schema.sql` into phpMyAdmin or MySQL CLI (see also `../DATABASE_MIGRATION_GUIDE.md`; `database/schema.sql` contains only the minimal 3-table legacy starter):
+   Create the `sbs_franchise` database and import the authoritative 45-table schema `../database/production-schema.sql` into phpMyAdmin or MySQL CLI (see also `../docs/DATABASE_MIGRATION_GUIDE.md`; `database/schema.sql` contains only the minimal 3-table legacy starter):
    ```bash
    mysql -u root -p sbs_franchise < ../database/production-schema.sql
    ```

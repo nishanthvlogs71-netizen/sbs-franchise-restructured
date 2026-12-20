@@ -7,7 +7,6 @@ php-backend/storage/
 .env
 .env.local
 .env.*.local
-frontend/
 phase1.diff
 node_modules/
 .next/
