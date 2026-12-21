@@ -1,4 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": "nextjs"
+  "services": {
+    "web": { "root": ".", "framework": "nextjs" },
+    "php_api": { "root": "php-backend", "runtime": "container", "entrypoint": "Dockerfile.vercel" }
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": { "service": "php_api" } },
+    { "source": "/(.*)", "destination": { "service": "web" } }
+  ]
 }
