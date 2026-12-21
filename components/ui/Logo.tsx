@@ -31,6 +31,7 @@ export default function Logo({
           width={44}
           height={44}
           priority
+           unoptimized
           className="h-full w-full object-contain"
         />
       </span>
